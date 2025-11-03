@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>計算ホームラン</title>
+  <style>
+    :root {
+      --bg: #0f172a; --text: #e5e7eb; --muted: #94a3b8;
+      --accent: #22c55e; --danger: #ef4444; --warn:#f59e0b; --info:#60a5fa;
+      --card: #0b1222; --radius:16px; --shadow:0 10px 25px rgba(0,0,0,.35);
+    }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, "Hiragino Kaku Gothic ProN", "Noto Sans JP", Meiryo, sans-serif;
+      background: radial-gradient(1000px 600px at 50% -80px, #1e293b 0%, var(--bg) 70%);
+      color: var(--text); display:flex; align-items:center; justify-content:center; min-height:100vh; }
+    .app { width:100%; max-width:960px; padding:16px; }
+
+    /* Buttons */
+    .btn{ padding:12px 20px; border:none; border-radius:12px; font-weight:800; cursor:pointer; }
+    .btn-start{ background:var(--accent); color:#052e16; }
+    .btn-secondary{ background:#1f2937; color:var(--text); border:1px solid rgba(255,255,255,.14); }
+
+    /* Title Screen */
+    #titleScreen { text-align:center; }
+    .present{ color:#a7f3d0; font-weight:800; letter-spacing:.06em }
+    .game{ color:#fef3c7; font-size: clamp(28px,5vw,46px); font-weight:900; margin:6px 0 }
+
+    /* HUD */
+    .hud { display:none; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin:8px 0 10px; }
+    .pill { background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12); border-radius:999px; padding:10px 14px; font-weight:800; }
+    .bar { flex:1; height:14px; border-radius:999px; overflow:hidden; background:#0e1b2e; border:1px solid rgba(255,255,255,.12); }
+    .bar > span{ display:block; height:100%; width:100%; background:linear-gradient(90deg,#22c55e,#16a34a); }
+
+    /* Stadium */
+    .stadium { position:relative; width:100%; height:240px; margin:12px auto; background:linear-gradient(180deg,#0b1b33 0%, #0b1222 100%); border-radius:var(--radius); overflow:hidden; border:1px solid rgba(255,255,255,.08); }
+    svg { width:100%; height:100%; display:block; }
+    .player{ fill:#9ca3af; } .ball{ fill:#fff; } .bat{ fill:#f59e0b; transform-origin:92% 70%; }
+
+    /* QA */
+    .question { font-size: clamp(36px,6vw,64px); font-weight:900; margin:10px 0 8px; text-align:center; }
+    .inputRow { display:flex; gap:10px; justify-content:center; align-items:center; flex-wrap:wrap; }
+    input[type=number]{ font-size:28px; padding:12px 14px; width:min(200px,40vw); text-align:center; border-radius:12px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.06); color:var(--text); }
+    .result { min-height:28px; text-align:center; font-weight:900; letter-spacing:.06em; margin-top:6px; }
+    .ok{ color:var(--accent) } .ng{ color:var(--danger) } .info{ color:var(--info) }
+
+    /* Final Screen */
+    #finalScreen { display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); backdrop-filter: blur(3px); align-items:center; justify-content:center; }
+    .finalCard { width:min(720px,92vw); background:linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.02)); border:1px solid rgba(255,255,255,.12); border-radius:18px; box-shadow:var(--shadow); padding:18px; }
+    .finalCard h2{ margin:6px 0 8px; }
+    table.rank{ width:100%; border-collapse:collapse; margin-top:6px; font-variant-numeric: tabular-nums; }
+    table.rank th, table.rank td{ padding:8px 10px; border-bottom:1px solid rgba(255,255,255,.08); text-align:left; }
+
+    /* Popup badge for hit result */
+    .popupBadge{ position:absolute; left:50%; top:18px; transform:translateX(-50%) scale(0.9); padding:10px 14px; border-radius:999px; font-weight:900; background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.18); backdrop-filter: blur(3px); pointer-events:none; opacity:0; transition: opacity .18s ease, transform .18s ease; }
+    .popupBadge.ok{ color:#22c55e; }
+    .popupBadge.info{ color:#60a5fa; }
+    .popupBadge.ng{ color:#ef4444; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Title -->
+    <section id="titleScreen">
+      <div class="present">居村航史朗 presents</div>
+      <div class="game">計算ホームラン</div>
+      <p>小学３年向けの計算ゲームです。<br/>60秒でできるだけ多くの得点をめざそう！</p>
+      <div>
+        <button id="startBtn" class="btn btn-start">ゲームをはじめる</button>
+        <button id="howtoBtn" class="btn btn-secondary">あそびかた</button>
+      </div>
+    </section>
+
+    <!-- HUD -->
+    <section id="hud" class="hud">
+      <div class="pill">得点: <span id="score">0</span></div>
+      <div class="pill">HR: <span id="hr">0</span> / 3B: <span id="tr">0</span> / 2B: <span id="db">0</span> / H: <span id="hit">0</span> / OUT: <span id="out">0</span></div>
+      <div style="display:flex; gap:8px; align-items:center; flex:1;">
+        <div class="pill" style="min-width:100px">残り <span id="time">60.0</span>s</div>
+        <div class="bar"><span id="bar"></span></div>
+      </div>
+    </section>
+
+    <!-- Game Area -->
+    <section id="gameArea" style="display:none;">
+      <div class="stadium">
+        <svg id="field" viewBox="0 0 600 240">
+          <circle id="pitcher" class="player" cx="120" cy="170" r="14"/>
+          <circle id="batter" class="player" cx="500" cy="170" r="14"/>
+          <rect id="bat" class="bat" x="520" y="150" width="40" height="6" rx="3"/>
+          <circle id="ball" class="ball" cx="140" cy="165" r="5"/>
+        </svg>
+        <div id="popup" class="popupBadge" aria-live="polite"></div>
+      </div>
+      <div class="question" id="question">— + — = ?</div>
+      <div class="inputRow">
+        <input type="number" id="answer" placeholder="答え" inputmode="numeric">
+        <button id="submit" class="btn btn-start">答える</button>
+      </div>
+      <p id="result" class="result"></p>
+    </section>
+
+    <!-- Final Screen -->
+    <section id="finalScreen">
+      <div class="finalCard">
+        <h2>結果</h2>
+        <div class="pill" style="display:inline-block; margin-bottom:8px;">合計得点：<span id="finalScore">0</span> 点</div>
+        <div id="breakdown" style="margin:6px 0 10px; color:var(--muted);"></div>
+        <div style="display:flex; gap:8px; align-items:center; margin:10px 0;">
+          <label for="player" style="min-width:92px; color:var(--muted)">プレイヤー名</label>
+          <input id="player" type="text" placeholder="ななし" style="flex:1; padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,.18); background:rgba(255,255,255,.06); color:var(--text)">
+          <button id="saveName" class="btn btn-start">記録を保存</button>
+        </div>
+        <h3 style="margin-top:0">ランキング（端末ごと）</h3>
+        <table class="rank" id="rankTable">
+          <thead><tr><th>#</th><th>得点</th><th>プレイヤー</th><th>日時</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div style="text-align:right; margin-top:10px;">
+          <button id="backTitle" class="btn btn-secondary">タイトルに戻る</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // --- Config ---
+    const GAME_DURATION = 60.0; // 秒
+    const LIMITS = { HR:5.0, TR:7.0, DB:8.0, H:10.0 }; // 秒以内
+
+    // --- Elements ---
+    const title = document.getElementById('titleScreen');
+    const hud = document.getElementById('hud');
+    const gameArea = document.getElementById('gameArea');
+    const finalScreen = document.getElementById('finalScreen');
+
+    const scoreEl = document.getElementById('score');
+    const hrEl = document.getElementById('hr');
+    const trEl = document.getElementById('tr');
+    const dbEl = document.getElementById('db');
+    const hitEl = document.getElementById('hit');
+    const outEl = document.getElementById('out');
+
+    const timeEl = document.getElementById('time');
+    const barEl = document.getElementById('bar');
+
+    const q = document.getElementById('question');
+    const ans = document.getElementById('answer');
+    const submit = document.getElementById('submit');
+    const res = document.getElementById('result');
+
+    const finalScoreEl = document.getElementById('finalScore');
+    const breakdownEl = document.getElementById('breakdown');
+    const rankTableBody = document.getElementById('rankTable').querySelector('tbody');
+
+    // Stadium parts
+    const ball = document.getElementById('ball');
+    const bat = document.getElementById('bat');
+    const popup = document.getElementById('popup');
+
+    // --- State ---
+    const S = { tLeft: GAME_DURATION, score:0, hr:0, tr:0, db:0, hit:0, out:0, a:0,b:0,op:'+',ans:0, qStart:0, timerId:null, running:false, lastTs:0 };
+
+    // --- Helpers ---
+    const fmt=(x)=>x.toFixed(1);
+    function setBar(){ barEl.style.width = `${(S.tLeft/GAME_DURATION)*100}%`; }
+    function rndInt(n){ return Math.floor(Math.random()*(n+1)); }
+
+    function newQuestion(){
+      const max=50; const mode=Math.random()<.5?'+':'-';
+      let a=rndInt(max), b=rndInt(max);
+      if(mode==='-' && a<b){ [a,b] = [b,a]; }
+      S.a=a; S.b=b; S.op=mode; S.ans = mode==='+'?a+b:a-b;
+      q.textContent=`${a} ${mode} ${b} = ?`;
+      ans.value=''; res.textContent='';
+      S.qStart = performance.now();
+      // 初期位置（次の問題用に軽く戻す）
+      ball.setAttribute('cx', 140);
+      ball.setAttribute('cy', 165);
+    }
+
+    function classify(timeSec, correct){
+      if(!correct) return {label:'OUT', pts:0, cls:'ng'};
+      if(timeSec <= LIMITS.HR) return {label:'HR', pts:4, cls:'ok'};
+      if(timeSec <= LIMITS.TR) return {label:'3B', pts:3, cls:'info'};
+      if(timeSec <= LIMITS.DB) return {label:'2B', pts:2, cls:'info'};
+      if(timeSec <= LIMITS.H) return {label:'H', pts:1, cls:'info'};
+      return {label:'OUT', pts:0, cls:'ng'};
+    }
+
+    function applyResult(r, t){
+      // update tallies & score
+      if(r.label==='HR'){ S.hr++; S.score+=4; }
+      else if(r.label==='3B'){ S.tr++; S.score+=3; }
+      else if(r.label==='2B'){ S.db++; S.score+=2; }
+      else if(r.label==='H'){ S.hit++; S.score+=1; }
+      else { S.out++; }
+
+      // HUD
+      scoreEl.textContent=S.score; hrEl.textContent=S.hr; trEl.textContent=S.tr; dbEl.textContent=S.db; hitEl.textContent=S.hit; outEl.textContent=S.out;
+
+      // popup & ball at impact timing
+      const labelShort = {HR:'HR', '3B':'3B', '2B':'2B', H:'H', OUT:'OUT'}[r.label];
+      const maxDeg = (r.label==='OUT'? 28 : (r.label==='HR'? 80 : 60));
+      swing(maxDeg, ()=>{ showPopup(labelShort, r.cls); playAnim(r.label!=='OUT'); });
+    }
+
+    function playAnim(hit){
+      const start = performance.now();
+      function step(now){
+        const p = Math.min(1, (now-start)/ (hit? 800: 400));
+        const x = 140 + 360*p;
+        const y = hit ? (165 - 90*p + 70*p*p) : 165;
+        ball.setAttribute('cx', x);
+        ball.setAttribute('cy', y);
+        if(p<1) requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    }
+
+    function swing(maxDeg, onImpact){
+      if(!bat) return;
+      const base=-20, to=base+maxDeg; const t0=performance.now();
+      const dur=260; const ease=t=>1-Math.pow(1-t,3);
+      let impacted=false;
+      function step(t){
+        let p=Math.min(1,(t-t0)/dur); const pe=ease(p);
+        bat.style.transform=`rotate(${base+(to-base)*pe}deg)`;
+        if(!impacted && pe>=0.62){ impacted=true; try{ onImpact&&onImpact(); }catch(e){} }
+        if(p<1) requestAnimationFrame(step); else back();
+      }
+      function back(){ const t1=performance.now(); const dur2=320; function step2(t){ let p=Math.min(1,(t-t1)/dur2); bat.style.transform=`rotate(${to+(base-to)*p}deg)`; if(p<1) requestAnimationFrame(step2); }
+      }
+      requestAnimationFrame(step);
+    }
+
+    function showPopup(text, cls){
+      if(!popup) return; popup.className = `popupBadge ${cls}`; popup.textContent = text; popup.style.opacity=1; popup.style.transform='translateX(-50%) scale(1)';
+      setTimeout(()=>{ popup.style.opacity=0; popup.style.transform='translateX(-50%) scale(0.9)'; }, 700);
+    }
+
+    function tick(){
+      S.tLeft = Math.max(0, S.tLeft - 0.1);
+      timeEl.textContent = fmt(S.tLeft);
+      setBar();
+      if(S.tLeft<=0){ endGame(); } else { S.timerId = setTimeout(tick, 100); }
+    }
+
+    function startGame(){
+      // reset state
+      Object.assign(S,{ tLeft:GAME_DURATION, score:0, hr:0, tr:0, db:0, hit:0, out:0 });
+      scoreEl.textContent='0'; hrEl.textContent='0'; trEl.textContent='0'; dbEl.textContent='0'; hitEl.textContent='0'; outEl.textContent='0';
+      timeEl.textContent=fmt(GAME_DURATION); setBar();
+      title.style.display='none'; finalScreen.style.display='none';
+      hud.style.display='flex'; gameArea.style.display='block';
+      S.running=true; newQuestion();
+      clearTimeout(S.timerId); S.timerId = setTimeout(tick, 100);
+      ans.focus({preventScroll:true});
+      if(bat) bat.style.transform = 'rotate(-20deg)';
+    }
+
+    function endGame(){
+      S.running=false; clearTimeout(S.timerId);
+      hud.style.display='none'; gameArea.style.display='none';
+
+      // results text
+      finalScoreEl.textContent = S.score;
+      breakdownEl.textContent = `HR ${S.hr}本, 三塁打 ${S.tr}本, 二塁打 ${S.db}本, ヒット ${S.hit}本, アウト ${S.out}回`;
+
+      // ranking save
+      const name = (localStorage.getItem('kh_player')||'').trim() || 'ななし';
+      const entry = { score:S.score, ts: Date.now(), name };
+      S.lastTs = entry.ts;
+      const data = JSON.parse(localStorage.getItem('kh_rank')||'[]');
+      data.push(entry);
+      data.sort((a,b)=> (b.score-a.score) || (a.ts-b.ts));
+      const top = data.slice(0,10);
+      localStorage.setItem('kh_rank', JSON.stringify(top));
+      renderRanking(top);
+
+      // preset name input
+      const playerInput = document.getElementById('player');
+      if(playerInput){ playerInput.value = localStorage.getItem('kh_player')||''; }
+      finalScreen.style.display='flex';
+    }
+
+    function renderRanking(list){
+      const rows = list.map((r,i)=>{
+        const d = new Date(r.ts);
+        const ds = `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')} ${String(d.getHours())}:${String(d.getMinutes()).padStart(2,'0')}`;
+        return `<tr><td>${i+1}</td><td><strong>${r.score}</strong></td><td>${r.name||'ななし'}</td><td>${ds}</td></tr>`;
+      }).join('');
+      rankTableBody.innerHTML = rows;
+    }
+
+    // --- Events ---
+    document.getElementById('startBtn').onclick = startGame;
+    document.getElementById('howtoBtn').onclick = ()=>{
+      alert(`ルール
+
+5秒以内で正解: ホームラン 4点
+7秒以内で正解: 三塁打 3点
+8秒以内で正解: 二塁打 2点
+10秒以内で正解: ヒット 1点
+10秒以上または不正解: アウト 0点
+
+60秒で何点取れるかを競います。`);
+    };
+
+    document.getElementById('backTitle').onclick = ()=>{
+      finalScreen.style.display='none';
+      title.style.display='block';
+    };
+    document.getElementById('saveName').onclick = ()=>{
+      const v = (document.getElementById('player').value||'').trim();
+      localStorage.setItem('kh_player', v);
+      const data = JSON.parse(localStorage.getItem('kh_rank')||'[]');
+      const idx = data.findIndex(r=> r.ts === S.lastTs);
+      if(idx>=0){ data[idx].name = v || 'ななし'; localStorage.setItem('kh_rank', JSON.stringify(data)); renderRanking(data); }
+    };
+
+    function judge(){
+      if(!S.running) return;
+      const t=(performance.now()-S.qStart)/1000;
+      const user=Number(ans.value);
+      const correct=(Number.isFinite(user) && user===S.ans);
+      const resObj = classify(t, correct);
+      applyResult(resObj, t);
+      // アニメの余韻を確保してから次の問題
+      setTimeout(newQuestion, 650);
+    }
+
+    submit.onclick = judge;
+    ans.addEventListener('keydown', (e)=>{ if(e.key==='Enter') judge(); });
+
+    // --- Simple Tests (console) ---
+    (function runTests(){
+      const tests = [];
+      // classify tests
+      tests.push(()=>{ const r = classify(4.9,true); console.assert(r.label==='HR' && r.pts===4, 'HR classify failed'); });
+      tests.push(()=>{ const r = classify(6.9,true); console.assert(r.label==='3B' && r.pts===3, '3B classify failed'); });
+      tests.push(()=>{ const r = classify(7.9,true); console.assert(r.label==='2B' && r.pts===2, '2B classify failed'); });
+      tests.push(()=>{ const r = classify(9.9,true); console.assert(r.label==='H' && r.pts===1, 'H classify failed'); });
+      tests.push(()=>{ const r = classify(10.1,true); console.assert(r.label==='OUT' && r.pts===0, 'OUT classify (time) failed'); });
+      tests.push(()=>{ const r = classify(1.0,false); console.assert(r.label==='OUT' && r.pts===0, 'OUT classify (wrong) failed'); });
+      // ranking sort test
+      tests.push(()=>{
+        const arr=[{score:10,ts:2},{score:20,ts:1},{score:20,ts:3}];
+        arr.sort((a,b)=> (b.score-a.score) || (a.ts-b.ts));
+        console.assert(arr[0].score===20 && arr[0].ts===1 && arr[1].ts===3 && arr[2].score===10, 'ranking sort failed');
+      });
+      tests.forEach(fn=>{ try{ fn(); }catch(e){ console.error('Test threw', e); }});
+      console.log('[tests] done');
+    })();
+  </script>
+</body>
+</html>
